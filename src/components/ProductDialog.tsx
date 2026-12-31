@@ -4,31 +4,12 @@ import { Check, MessageSquare, X } from "lucide-react";
 import type { ProductDetail } from "../types/content";
 import { orderHref } from "../data/products";
 import { useLocale } from "../i18n";
+import { specCoveredByDetail } from "../lib/product-specs";
 
 /** Strip legacy "/ " prefix: "/ box" -> "box". Values from dropdowns are already bare. */
 function bareUnit(value: string): string {
   return value.replace(/^\s*\/?\s*/, "").trim();
 }
-
-/** Spec rows covered by the separate Details section are hidden there to avoid duplication. */
-const DETAIL_LABELS: Record<string, "packaging" | "dimensions" | "netWeight" | "grossWeight" | "origin" | "shelfLife" | "certification"> = {
-  packaging: "packaging",
-  kemasan: "packaging",
-  dimensions: "dimensions",
-  dimensi: "dimensions",
-  "net weight": "netWeight",
-  "berat bersih": "netWeight",
-  "gross weight": "grossWeight",
-  "berat kotor": "grossWeight",
-  origin: "origin",
-  "country of origin": "origin",
-  asal: "origin",
-  "negara asal": "origin",
-  "shelf life": "shelfLife",
-  "masa simpan": "shelfLife",
-  certification: "certification",
-  sertifikasi: "certification",
-};
 
 /** Single generic dialog fed by the selected product. */
 export function ProductDialog({
@@ -104,12 +85,7 @@ export function ProductDialog({
           </h4>
           <dl className="mt-3 grid gap-2 text-[13px]">
             {product.specs
-              .filter((spec) => {
-                const key = DETAIL_LABELS[spec.label.trim().toLowerCase()];
-                if (!key) return true;
-                const v = product[key];
-                return v == null || v === "";
-              })
+              .filter((spec) => !specCoveredByDetail(spec.label, product))
               .map((spec, i, arr) => (
                 <div
                   key={spec.label}
@@ -120,13 +96,15 @@ export function ProductDialog({
                 </div>
               ))}
           </dl>
-          {(product.packaging ??
-            product.dimensions ??
-            product.netWeight ??
-            product.grossWeight ??
-            product.origin ??
-            product.shelfLife ??
-            product.certification) != null && (
+          {[
+            product.packaging,
+            product.dimensions,
+            product.netWeight,
+            product.grossWeight,
+            product.origin,
+            product.shelfLife,
+            product.certification,
+          ].some((v) => typeof v === "string" && v.trim() !== "") && (
             <>
               <h4 className="mt-6 text-[12px] font-bold uppercase tracking-[0.18em] text-ink/70">
                 {t("dialog.details")}
@@ -143,7 +121,7 @@ export function ProductDialog({
                     ["certification", product.certification],
                   ] as const
                 )
-                  .filter(([, v]) => v != null && v !== "")
+                  .filter(([, v]) => typeof v === "string" && v.trim() !== "")
                   .map(([k, v], i, arr) => (
                     <div
                       key={k}
@@ -179,7 +157,7 @@ export function ProductDialog({
                     ["shipping", product.shipping],
                   ] as const
                 )
-                  .filter(([, v]) => v != null && v !== "")
+                  .filter(([, v]) => typeof v === "string" && v.trim() !== "")
                   .map(([k, v], i, arr) => (
                     <div
                       key={k}

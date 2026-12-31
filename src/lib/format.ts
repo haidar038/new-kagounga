@@ -20,6 +20,13 @@ export function formatDateLabel(dateISO: string, locale: Locale): string {
   }
 }
 
+/** ISO string valid untuk <time>/meta tanggal, atau undefined bila kosong/invalid. */
+export function validIsoDate(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+}
+
 /** Localized full month name for a 0-based month index. */
 export function monthName(month: number, locale: Locale): string {
   const d = new Date(2026, month, 1);

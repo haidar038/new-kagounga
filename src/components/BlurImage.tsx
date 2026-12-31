@@ -43,7 +43,7 @@ export function BlurImage({
 }: BlurImageProps): ReactNode {
   const [hidden, setHidden] = useState(false);
   const ref = useRef<HTMLImageElement>(null);
-  const blurSrc = cldBlurSrc(src);
+  const blurSrc = src ? cldBlurSrc(src) : undefined;
 
   // Fail open: the full image is visible by default (SSR renders no
   // opacity-0), so it always shows without JS, on hydration failure, or when
@@ -83,6 +83,8 @@ export function BlurImage({
       )}
     />
   );
+
+  if (!src) return null;
 
   if (!blurSrc) {
     return fade ? (

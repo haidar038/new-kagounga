@@ -14,6 +14,7 @@ const PUBLIC = join(ROOT, "public");
 const ASSETS_DIR = join(DIST, "assets");
 const TEMPLATE = join(DIST, "index.html");
 const NEWS_JSON = join(ROOT, "src", "data", "news.json");
+const NEWS_SNAPSHOT = join(ROOT, "src", "data", "cms-news.generated.json");
 const LOCALES_DIR = join(ROOT, "src", "locales");
 
 const SITE = (process.env.VITE_SITE_URL || "https://kagounga.com").replace(/\/+$/, "");
@@ -43,6 +44,12 @@ const LOGO =
   "https://res.cloudinary.com/fal5otmd/image/upload/f_auto,q_auto/logo-primary-emblem.svg";
 const today = new Date().toISOString().slice(0, 10);
 
+function safeIso(value) {
+  if (!value) return undefined;
+  const d = new Date(String(value));
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+}
+
 /** Absolute media URL. CMS may return relative paths or absolute Cloudinary URLs. */
 function absMedia(value) {
   let s = String(value ?? "").trim();
@@ -60,6 +67,18 @@ const crumbs = { en: readJson(join(LOCALES_DIR, "en", "common.json")).crumbs, id
 const suffix = { en: readJson(join(LOCALES_DIR, "en", "news.json")).suffix, id: readJson(join(LOCALES_DIR, "id", "news.json")).suffix };
 
 function loadStaticNews() {
+  try {
+    const snap = readJson(NEWS_SNAPSHOT);
+    if (Array.isArray(snap) && snap.length > 0) {
+      const mapped = snap
+        .filter((p) => p && typeof p.slug === "string")
+        .map(cmsPost)
+        .sort((a, b) => String(b.dateISO).localeCompare(String(a.dateISO)));
+      if (mapped.length > 0) return mapped;
+    }
+  } catch {
+    // fall back to the seeded JSON
+  }
   try {
     const raw = readJson(NEWS_JSON);
     if (!Array.isArray(raw)) return [];
@@ -176,6 +195,7 @@ async function loadSchemaData(server) {
         en: productsMod.getProducts("en"),
         id: productsMod.getProducts("id"),
       },
+      hasPage: (id) => productContentMod.hasProductPage(id),
       contact: siteMod.CONTACT,
       socials: siteMod.SOCIALS.map((s) => s.href),
       gbp: siteMod.GBP_URL ?? "",
@@ -192,6 +212,7 @@ async function loadSchemaData(server) {
     console.warn(`seo-build: schema data unavailable (${error.message})`);
     return {
       products: { en: [], id: [] },
+      hasPage: () => false,
       contact: null,
       socials: [],
       gbp: "",
@@ -214,6 +235,7 @@ const schemaData = ssrServer
   ? await loadSchemaData(ssrServer)
   : {
       products: { en: [], id: [] },
+      hasPage: () => false,
       contact: null,
       socials: [],
       updated: "",
@@ -305,7 +327,7 @@ for (const locale of ["en", "id"]) {
       changefreq: "yearly",
       priority: "0.6",
       lastmod: String(p.updatedAt || p.dateISO).slice(0, 10),
-      publishedTime: new Date(p.dateISO).toISOString(),
+      publishedTime: safeIso(p.dateISO),
       crumbs: [
         { name: crumbs[locale].home, path: locale === "id" ? "/id" : "/" },
         { name: crumbs[locale].news, path: `${prefix}/news` },
@@ -319,6 +341,7 @@ for (const locale of ["en", "id"]) {
     });
   }
   for (const p of schemaData.products[locale] ?? []) {
+    if (!schemaData.hasPage(p.id)) continue;
     ROUTES.push({
       path: `${prefix}/catalog/${p.id}`,
       locale,
@@ -632,8 +655,8 @@ function articleNode(route, url) {
     description: desc,
     image: [image],
     inLanguage: route.locale,
-    datePublished: new Date(p.dateISO).toISOString(),
-    dateModified: new Date(p.updatedAt || p.dateISO).toISOString(),
+    datePublished: safeIso(p.dateISO),
+    dateModified: safeIso(p.updatedAt || p.dateISO) ?? safeIso(p.dateISO),
     author: { "@type": "Organization", "@id": `${SITE}/#organization`, name: "Kagōunga", url: `${SITE}/` },
     publisher: { "@id": `${SITE}/#organization` },
     isPartOf: { "@id": `${SITE}/#website` },

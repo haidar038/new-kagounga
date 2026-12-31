@@ -32,6 +32,7 @@ export function CatalogPage(): React.JSX.Element {
     setCached({ locale, products: getProducts(locale) });
   }
   useEffect(() => {
+    setFailed(false);
     let on = true;
     loadProducts(locale, getProducts(locale)).then((r) => {
       if (!on) return;
@@ -44,7 +45,8 @@ export function CatalogPage(): React.JSX.Element {
   }, [locale, attempt]);
   const products = cached.products;
   const active = products.find((p) => p.id === activeId) ?? null;
-  const tiles = t("b2b.tiles", { returnObjects: true }) as string[];
+  const rawTiles = t("b2b.tiles", { returnObjects: true });
+  const tiles: string[] = Array.isArray(rawTiles) ? rawTiles.map(String) : [];
 
   useDocumentMeta({
     title: t("catalog.title", { ns: "seo" }),
@@ -89,7 +91,7 @@ export function CatalogPage(): React.JSX.Element {
             </div>
           )}
           <h2 className="mt-10 text-2xl font-bold">{t("grid.title")}</h2>
-          <div className="mt-5 grid grid-cols-2 gap-x-3 gap-y-7 sm:grid-cols-1 sm:gap-5 md:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-5 grid grid-cols-2 gap-x-3 gap-y-7 sm:gap-5 md:grid-cols-2 lg:grid-cols-4">
             {products.map((product) => (
               <ProductCard
                 key={product.id}
@@ -129,8 +131,9 @@ export function CatalogPage(): React.JSX.Element {
             <div className="mt-10 grid grid-cols-2 gap-2 sm:grid-cols-3 md:gap-4 lg:grid-cols-6">
               {tiles.map((label, i) => {
                 const Icon = B2B_ICONS[i];
+                if (!Icon) return null;
                 return (
-                  <Reveal key={label}>
+                  <Reveal key={`${label}-${i}`}>
                     <article className="rounded-2xl border border-cream/10 bg-white/6 p-3 text-center md:p-4">
                       <Icon
                         className="mx-auto size-8 text-lime md:size-10"

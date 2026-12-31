@@ -1,7 +1,7 @@
 import type { NewsPost } from "../types/content";
 import type { Locale } from "../i18n";
 import { formatDateLabel } from "../lib/format";
-import type { CmsPost, CmsResult, CmsSource } from "../lib/cms";
+import type { CmsLocaleValue, CmsPost, CmsResult, CmsSource } from "../lib/cms";
 import {
   CMS_URL,
   fetchCmsDocs,
@@ -14,6 +14,7 @@ import {
 } from "../lib/cms";
 import { lexicalToMarkdown } from "../lib/lexical-markdown";
 import newsJson from "./news.json";
+import cmsNewsJson from "./cms-news.generated.json";
 
 function isOptionalString(value: unknown): boolean {
   return value === undefined || typeof value === "string";
@@ -61,11 +62,59 @@ function loadStaticPosts(): NewsPost[] {
     .sort((a, b) => b.dateISO.localeCompare(a.dateISO));
 }
 
+function idText(value: CmsLocaleValue<string>): string | undefined {
+  const picked = pickLocale(value, "id");
+  return picked.fallback || typeof picked.value !== "string" || !picked.value.trim()
+    ? undefined
+    : picked.value;
+}
+
+/** Build-time CMS snapshot -> NewsPost (EN base + ID overlay fields). */
+function cmsSnapshotPosts(): NewsPost[] | null {
+  const raw: unknown = cmsNewsJson;
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const docs = raw.filter(isCmsPost);
+  if (docs.length === 0) return null;
+  return docs
+    .map((doc) => {
+      const en = toLocalizedPost(doc, "en", CMS_URL);
+      const idContent = pickLocale(doc.content, "id");
+      const bodyMarkdownId =
+        !idContent.fallback && idContent.value
+          ? lexicalToMarkdown(idContent.value)
+          : undefined;
+      return {
+        slug: en.slug,
+        title: en.title,
+        description: en.description,
+        dateISO: en.dateISO,
+        dateLabel: en.dateLabel,
+        cover: en.cover,
+        coverAlt: en.coverAlt,
+        excerpt: en.excerpt,
+        lede: en.lede,
+        bodyMarkdown: en.bodyMarkdown,
+        updatedAt: en.updatedAt,
+        titleId: idText(doc.title),
+        descriptionId: idText(doc.metaDescription),
+        coverAltId: idText(doc.coverAlt),
+        excerptId: idText(doc.excerpt),
+        ledeId: idText(doc.lede),
+        bodyMarkdownId,
+      } satisfies NewsPost;
+    })
+    .sort((a, b) => b.dateISO.localeCompare(a.dateISO));
+}
+
 export const NEWS_POSTS: NewsPost[] = (() => {
   try {
-    return loadStaticPosts();
+    return cmsSnapshotPosts() ?? loadStaticPosts();
   } catch {
-    return [];
+    try {
+      return loadStaticPosts();
+    } catch {
+      return [];
+    }
   }
 })();
 

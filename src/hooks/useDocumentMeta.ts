@@ -92,8 +92,8 @@ export function useDocumentMeta({
     const enPath = stripLocalePrefix(cleanPath);
     const enUrl = absUrl(enPath === "" ? "/" : enPath, SITE_URL);
     const idUrl = absUrl(toLocalePath(enPath === "" ? "/" : enPath, "id"), SITE_URL);
-    const img = image ?? DEFAULT_OG_IMAGE;
-    const imgAlt = imageAlt ?? title;
+    const img = image?.trim() ? image : DEFAULT_OG_IMAGE;
+    const imgAlt = imageAlt?.trim() ? imageAlt : title;
     if (noindex) {
       document.head.querySelector('link[rel="canonical"]')?.remove();
       document.head

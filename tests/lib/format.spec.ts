@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDateLabel, monthName } from "../../src/lib/format";
+import { formatDateLabel, monthName, validIsoDate } from "../../src/lib/format";
 
 describe("formatDateLabel", () => {
   it("formats bare ISO dates per locale (parsed as local midnight)", () => {
@@ -14,6 +14,15 @@ describe("formatDateLabel", () => {
 
   it("returns the raw input when invalid", () => {
     expect(formatDateLabel("not-a-date", "en")).toBe("not-a-date");
+  });
+});
+
+describe("validIsoDate", () => {
+  it("normalizes valid dates and rejects empty/invalid values", () => {
+    expect(validIsoDate("2026-01-10")).toBe("2026-01-10T00:00:00.000Z");
+    expect(validIsoDate("")).toBeUndefined();
+    expect(validIsoDate(undefined)).toBeUndefined();
+    expect(validIsoDate("not-a-date")).toBeUndefined();
   });
 });
 

@@ -107,7 +107,7 @@ export function isCmsProduct(value: unknown): value is CmsProduct {
 export function isCmsPost(value: unknown): value is CmsPost {
   if (typeof value !== "object" || value === null) return false;
   const d = value as Record<string, unknown>;
-  return typeof d.slug === "string" && d.title !== undefined;
+  return typeof d.slug === "string" && d.title !== undefined && d.title !== null;
 }
 
 export function isCmsStockistCity(value: unknown): value is CmsStockistCity {
@@ -205,7 +205,7 @@ export function postsUrl(baseUrl: string): string {
 }
 
 export function postBySlugUrl(baseUrl: string, slug: string): string {
-  return `${baseUrl}/api/posts?where[slug][equals]=${encodeURIComponent(slug)}&limit=1&depth=1&locale=all`;
+  return `${baseUrl}/api/posts?where[slug][equals]=${encodeURIComponent(slug)}&where[status][equals]=published&limit=1&depth=1&locale=all`;
 }
 
 export function stockistsUrl(baseUrl: string): string {
@@ -220,13 +220,31 @@ export async function fetchCmsDocs(url: string): Promise<unknown[]> {
   return (await fetchCmsResult(url)).docs;
 }
 
+function hasNextPage(body: unknown): boolean {
+  if (typeof body !== "object" || body === null) return false;
+  return (body as { hasNextPage?: unknown }).hasNextPage === true;
+}
+
+function withPage(url: string, page: number): string {
+  const sep = url.includes("?") ? "&" : "?";
+  return `${url}${sep}page=${page}`;
+}
+
+const MAX_CMS_PAGES = 20;
+
 /** Seperti `fetchCmsDocs` + flag transport gagal (timeout, offline, HTTP !ok). */
 export async function fetchCmsResult(url: string): Promise<{ docs: unknown[]; error: boolean }> {
-  try {
-    const body = await fetchJson(url);
-    if (body === null) return { docs: [], error: true };
-    return { docs: docsOf(body), error: false };
-  } catch {
-    return { docs: [], error: false };
+  const first = await fetchJson(url);
+  if (first === null) return { docs: [], error: true };
+  const docs = [...docsOf(first)];
+  let body = first;
+  // Payload default limit=100 per halaman; ikuti hasNextPage supaya konten
+  // ke-101+ tidak hilang diam-diam. Berhenti di MAX_CMS_PAGES.
+  for (let page = 2; page <= MAX_CMS_PAGES && hasNextPage(body); page++) {
+    const next = await fetchJson(withPage(url, page));
+    if (next === null) return { docs: [], error: true };
+    docs.push(...docsOf(next));
+    body = next;
   }
+  return { docs, error: false };
 }

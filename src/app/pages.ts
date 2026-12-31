@@ -27,16 +27,26 @@ function navigationLocale(): Locale {
  */
 function lazyPage(loader: () => Promise<PageModule>, namespaces: string[]) {
   let Loaded: ComponentType | null = null;
-  let promise: Promise<void> | null = null;
-  const preload = (locale?: Locale): Promise<void> => {
-    promise ??= Promise.all([
-      loader().then((mod) => {
+  // Chunk load is locale-independent; i18n namespaces are not. Never cache the
+  // namespace wait: each locale must load its own bundles (SSR prerenders EN
+  // first, then ID, through this same module instance).
+  let chunk: Promise<void> | null = null;
+  const loadChunk = (): Promise<void> => {
+    chunk ??= loader()
+      .then((mod) => {
         Loaded = mod.default;
-      }),
+      })
+      .catch((error: unknown) => {
+        chunk = null;
+        throw error;
+      });
+    return chunk;
+  };
+  const preload = (locale?: Locale): Promise<void> =>
+    Promise.all([
+      loadChunk(),
       ensureNamespaces(locale ?? navigationLocale(), namespaces),
     ]).then(() => {});
-    return promise;
-  };
   function LazyPage(): ReactElement {
     if (Loaded) return createElement(Loaded);
     throw preload();

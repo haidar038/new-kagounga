@@ -10,13 +10,21 @@ import { BlurImage } from "./BlurImage";
 import { Reveal } from "./Reveal";
 
 /** Reusable article UI for every news detail page (`/news/:slug`). */
-export function NewsArticle({ post }: { post: LocalizedPost }): React.JSX.Element {
+export function NewsArticle({
+  post,
+  related: relatedProp,
+}: {
+  post: LocalizedPost;
+  related?: LocalizedPost[];
+}): React.JSX.Element {
   const { t } = useTranslation("common");
   const locale = useLocale();
   const { copied, share } = useShareLink();
-  const related = NEWS_POSTS.filter((p) => p.slug !== post.slug)
-    .slice(0, 3)
-    .map((p) => localizePost(p, locale));
+  const related =
+    relatedProp ??
+    NEWS_POSTS.filter((p) => p.slug !== post.slug)
+      .slice(0, 3)
+      .map((p) => localizePost(p, locale));
 
   return (
     <article className="py-16 md:py-24">
@@ -88,26 +96,30 @@ export function NewsArticle({ post }: { post: LocalizedPost }): React.JSX.Elemen
                 className="ml-auto inline-flex items-center gap-2 rounded-full border border-ink/15 px-4 py-2 text-[13px] font-bold hover:border-ink/40"
               >
                 <Share2 className="size-4" aria-hidden="true" />
-                {copied ? t("article.copied") : t("article.share")}
+                <span aria-live="polite">
+                  {copied ? t("article.copied") : t("article.share")}
+                </span>
               </button>
             </div>
           </header>
         </Reveal>
 
-        <Reveal>
-          <div className="mt-8 overflow-hidden rounded-3xl border border-ink/10">
-            <BlurImage
-              src={post.cover}
-              alt={post.coverAlt}
-              width={post.coverWidth}
-              height={post.coverHeight}
-              className="aspect-video w-full"
-              fade={false}
-              loading="eager"
-              fetchPriority="high"
-            />
-          </div>
-        </Reveal>
+        {post.cover && (
+          <Reveal>
+            <div className="mt-8 overflow-hidden rounded-3xl border border-ink/10">
+              <BlurImage
+                src={post.cover}
+                alt={post.coverAlt}
+                width={post.coverWidth}
+                height={post.coverHeight}
+                className="aspect-video w-full"
+                fade={false}
+                loading="eager"
+                fetchPriority="high"
+              />
+            </div>
+          </Reveal>
+        )}
 
         <Reveal>
           <div className="mt-8 grid gap-5 text-[15px] leading-relaxed text-ink/80 md:text-base">

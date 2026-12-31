@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PRODUCT_OUT = join(ROOT, "src", "data", "cms-products.generated.json");
+const NEWS_OUT = join(ROOT, "src", "data", "cms-news.generated.json");
 const STOCKIST_OUT = join(ROOT, "src", "data", "cms-stockists.generated.json");
 const CMS = (process.env.CMS_URL || process.env.VITE_CMS_URL || "").replace(/\/+$/, "");
 
@@ -39,6 +40,18 @@ function normalizeProduct(doc) {
     ...doc,
     image,
     imageUrl: doc?.imageUrl ? absMedia(doc.imageUrl) : doc?.imageUrl,
+  };
+}
+
+function normalizePost(doc) {
+  const featuredImage =
+    doc?.featuredImage && typeof doc.featuredImage === "object"
+      ? { ...doc.featuredImage, url: absMedia(doc.featuredImage.url) }
+      : doc?.featuredImage;
+  return {
+    ...doc,
+    featuredImage,
+    coverUrl: doc?.coverUrl ? absMedia(doc.coverUrl) : doc?.coverUrl,
   };
 }
 
@@ -117,6 +130,35 @@ async function syncProducts() {
   console.log(`cms-products: ${next.length} published products (${CMS})`);
 }
 
+async function syncNews() {
+  const docs = await fetchDocs(
+    "/api/posts?where[status][equals]=published&sort=-publishedAt&limit=100&depth=1&locale=all",
+    "news",
+  );
+  if (docs === null) return;
+  if (docs.length === 0) {
+    console.warn("cms-news: no published posts; keeping existing snapshot");
+    return;
+  }
+  const next = docs
+    .filter(
+      (doc) =>
+        doc &&
+        typeof doc.slug === "string" &&
+        doc.title !== null &&
+        doc.title !== undefined,
+    )
+    .map(normalizePost);
+  if (next.length === 0) {
+    console.warn("cms-news: no valid posts; keeping existing snapshot");
+    return;
+  }
+  const previous = existsSync(NEWS_OUT) ? readFileSync(NEWS_OUT, "utf8") : "";
+  const output = `${JSON.stringify(next, null, 2)}\n`;
+  if (output !== previous) writeFileSync(NEWS_OUT, output);
+  console.log(`cms-news: ${next.length} published posts (${CMS})`);
+}
+
 async function syncStockists() {
   const docs = await fetchDocs(
     "/api/stockist-cities?where[status][equals]=published&sort=sortOrder&limit=100&depth=0&locale=all",
@@ -152,11 +194,13 @@ async function syncStockists() {
 }
 
 ensureFile(PRODUCT_OUT, "[]\n");
+ensureFile(NEWS_OUT, "[]\n");
 ensureFile(STOCKIST_OUT, '{\n  "syncedAt": null,\n  "cities": []\n}\n');
 
 if (!CMS) {
   console.log("cms-snapshot: CMS_URL unset, using static fallback");
 } else {
   await syncProducts();
+  await syncNews();
   await syncStockists();
 }

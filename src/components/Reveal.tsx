@@ -13,10 +13,16 @@ export function Reveal({ children, className }: RevealProps): ReactNode {
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    // SSR/no-JS stays visible. Only below-fold elements are hidden once JS
+    // runs, so hydration never blanks prerendered content or LCP.
+    if (el.getBoundingClientRect().top > window.innerHeight) {
+      el.classList.add("reveal-pending");
+    }
     const io = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
           if (entry.isIntersecting) {
+            entry.target.classList.remove("reveal-pending");
             entry.target.classList.add("in");
             io.unobserve(entry.target);
           }
@@ -27,6 +33,7 @@ export function Reveal({ children, className }: RevealProps): ReactNode {
     io.observe(el);
     return () => {
       io.disconnect();
+      el.classList.remove("reveal-pending");
     };
   }, []);
 

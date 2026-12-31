@@ -153,6 +153,7 @@ describe("Payload URL builders", () => {
     const url = postBySlugUrl("https://cms.test", "demo-post");
     expect(url).toContain("/api/posts?");
     expect(url).toContain("where[slug][equals]=demo-post");
+    expect(url).toContain("where[status][equals]=published");
     expect(url).toContain("limit=1");
     expect(url).toContain("depth=1");
   });
@@ -183,8 +184,10 @@ describe("type guards", () => {
     expect(isCmsProduct("x")).toBe(false);
   });
 
-  it("isCmsPost requires slug + any title", () => {
+  it("isCmsPost requires slug + non-null title", () => {
     expect(isCmsPost({ slug: "a", title: { en: "t" } })).toBe(true);
+    expect(isCmsPost({ slug: "a", title: "t" })).toBe(true);
+    expect(isCmsPost({ slug: "a", title: null })).toBe(false);
     expect(isCmsPost({ slug: "a" })).toBe(false);
     expect(isCmsPost(undefined)).toBe(false);
   });
@@ -238,6 +241,47 @@ describe("fetchCmsResult", () => {
   it("flags a transport error on an invalid JSON body", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("not json", { status: 200 })));
     expect(await fetchCmsResult("https://cms.test/x")).toEqual({ docs: [], error: true });
+  });
+
+  it("follows hasNextPage so docs beyond the first 100 are not dropped", async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      const page = new URL(url).searchParams.get("page");
+      if (!page) {
+        return new Response(
+          JSON.stringify({ docs: [{ id: 1 }], hasNextPage: true }),
+          { status: 200 },
+        );
+      }
+      if (page === "2") {
+        return new Response(
+          JSON.stringify({ docs: [{ id: 2 }], hasNextPage: true }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({ docs: [{ id: 3 }], hasNextPage: false }),
+        { status: 200 },
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const { docs, error } = await fetchCmsResult("https://cms.test/api/posts?limit=100");
+    expect(error).toBe(false);
+    expect(docs).toEqual([{ id: 1 }, { id: 2 }, { id: 3 }]);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("reports an error when a later page fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("page=2")) return new Response("nope", { status: 500 });
+        return new Response(JSON.stringify({ docs: [{ id: 1 }], hasNextPage: true }));
+      }),
+    );
+    expect(await fetchCmsResult("https://cms.test/api/posts?limit=100")).toEqual({
+      docs: [],
+      error: true,
+    });
   });
 
   it("aborts a slow response after the default 8s timeout", async () => {

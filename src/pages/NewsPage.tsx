@@ -21,6 +21,7 @@ export function NewsPage(): React.JSX.Element {
     setCached({ locale, posts: NEWS_POSTS.map((p) => localizePost(p, locale)) });
   }
   useEffect(() => {
+    setFailed(false);
     const fallback = NEWS_POSTS.map((p) => localizePost(p, locale));
     let on = true;
     loadPosts(locale, fallback).then((r) => {

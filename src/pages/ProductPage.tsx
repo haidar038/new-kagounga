@@ -12,11 +12,12 @@ import {
 } from "lucide-react";
 import type { ProductDetail } from "../types/content";
 import type { ProductPageData } from "../data/products";
-import { getProducts, loadProductPage, orderHref } from "../data/products";
+import { getProducts, loadProductPage, loadProducts, orderHref } from "../data/products";
 import {
   getProductPageCopy,
   getProductSeoDescription,
   getProductSeoTitle,
+  hasProductPage,
 } from "../data/productContent";
 import { useDocumentMeta } from "../hooks/useDocumentMeta";
 import { TrustBadges } from "../components/TrustBadges";
@@ -25,35 +26,7 @@ import { cldSrcSet } from "../lib/cloudinary";
 import { NotFoundPage } from "./NotFoundPage";
 import { Reveal } from "../components/Reveal";
 import { cn } from "../lib/cn";
-
-const DETAIL_KEYS = [
-  "packaging",
-  "dimensions",
-  "netWeight",
-  "grossWeight",
-  "origin",
-  "shelfLife",
-  "certification",
-] as const;
-
-const SPEC_TO_DETAIL: Record<string, (typeof DETAIL_KEYS)[number]> = {
-  packaging: "packaging",
-  kemasan: "packaging",
-  dimensions: "dimensions",
-  dimensi: "dimensions",
-  "net weight": "netWeight",
-  "berat bersih": "netWeight",
-  "gross weight": "grossWeight",
-  "berat kotor": "grossWeight",
-  origin: "origin",
-  "country of origin": "origin",
-  asal: "origin",
-  "negara asal": "origin",
-  "shelf life": "shelfLife",
-  "masa simpan": "shelfLife",
-  certification: "certification",
-  sertifikasi: "certification",
-};
+import { DETAIL_KEYS, specCoveredByDetail } from "../lib/product-specs";
 
 function details(product: ProductDetail): Array<{ key: string; value: string }> {
   return DETAIL_KEYS.flatMap((key) => {
@@ -67,10 +40,15 @@ function staticPageData(
   locale: Locale,
 ): ProductPageData | null {
   if (!slug) return null;
-  const product = getProducts(locale).find((item) => item.id === slug);
-  const copy = getProductPageCopy(slug, locale);
-  if (!product || !copy) return null;
-  return { product, copy, seoTitle: getProductSeoTitle(slug, locale) };
+  const id = slug.trim();
+  const items = getProducts(locale);
+  const product =
+    items.find((item) => item.id === id) ??
+    items.find((item) => item.id.toLowerCase() === id.toLowerCase());
+  if (!product) return null;
+  const copy = getProductPageCopy(product.id, locale);
+  if (!copy) return null;
+  return { product, copy, seoTitle: getProductSeoTitle(product.id, locale) };
 }
 
 function ProductGallery({
@@ -79,7 +57,8 @@ function ProductGallery({
 }: {
   product: ProductDetail;
   className?: string;
-}): React.JSX.Element {
+}): React.JSX.Element | null {
+  if (!product.image) return null;
   return (
     <img
       src={product.image}
@@ -101,19 +80,26 @@ export function ProductPage(): React.JSX.Element {
   const locale = useLocale();
   const cacheKey = `${locale}|${slug ?? ""}`;
   // Statis/snapshot dulu (SEO + hydration), lalu upgrade ke CMS bila reachable.
-  const [cached, setCached] = useState(() => ({
-    key: cacheKey,
-    data: staticPageData(slug, locale),
+  type PageState = { key: string; data: ProductPageData | null; loading: boolean };
+  const resolveState = (key: string): PageState => {
+    const data = staticPageData(slug, locale);
+    return { key, data, loading: data === null && Boolean(slug) };
+  };
+  const [cached, setCached] = useState(() => resolveState(cacheKey));
+  const current = cached.key === cacheKey ? cached : resolveState(cacheKey);
+  const [liveProducts, setLiveProducts] = useState(() => ({
+    locale,
+    items: getProducts(locale),
   }));
-  const data =
-    cached.key === cacheKey ? cached.data : staticPageData(slug, locale);
 
   useEffect(() => {
     if (!slug) return;
     let on = true;
+    const key = cacheKey;
     loadProductPage(slug, locale, staticPageData(slug, locale)).then((r) => {
-      if (on && (r.source === "cms" || r.data === null)) {
-        setCached({ key: cacheKey, data: r.data });
+      if (!on) return;
+      if (r.source === "cms" || r.data === null) {
+        setCached({ key, data: r.data, loading: false });
       }
     });
     return () => {
@@ -121,36 +107,72 @@ export function ProductPage(): React.JSX.Element {
     };
   }, [slug, locale, cacheKey]);
 
-  const products = getProducts(locale);
+  useEffect(() => {
+    let on = true;
+    loadProducts(locale, getProducts(locale)).then((r) => {
+      if (on && r.source === "cms") {
+        setLiveProducts({ locale, items: r.items });
+      }
+    });
+    return () => {
+      on = false;
+    };
+  }, [locale]);
+
+  const products =
+    liveProducts.locale === locale ? liveProducts.items : getProducts(locale);
+  const data = current.data;
   const product = data?.product ?? null;
   const copy = data?.copy ?? null;
   const seoTitle = data?.seoTitle ?? (slug ? getProductSeoTitle(slug, locale) : null);
-  const canonical = `/catalog/${slug ?? ""}`;
+  const canonical = product ? `/catalog/${product.id}` : undefined;
   const valid = Boolean(product && copy);
 
   useDocumentMeta({
     title:
-      seoTitle ??
-      (product ? `${product.name} | Kagōunga` : t("notFound.title", { ns: "seo" })),
-    description: product
-      ? (getProductSeoDescription(product.id, locale) ?? product.blurb)
-      : t("notFound.description", { ns: "seo" }),
-    canonical: locale === "id" ? `/id${canonical}` : canonical,
-    image: product?.image,
-    imageAlt: product?.alt,
+      valid && product
+        ? (seoTitle ?? `${product.name} | Kagōunga`)
+        : t("notFound.title", { ns: "seo" }),
+    description:
+      valid && product
+        ? (getProductSeoDescription(product.id, locale) ?? product.blurb)
+        : t("notFound.description", { ns: "seo" }),
+    canonical:
+      valid && canonical
+        ? locale === "id"
+          ? `/id${canonical}`
+          : canonical
+        : undefined,
+    image: valid ? product?.image : undefined,
+    imageAlt: valid ? product?.alt : undefined,
     imageWidth: "800",
     imageHeight: "800",
     noindex: !valid,
   });
 
+  if (current.loading) {
+    return (
+      <main id="top">
+        <div
+          aria-busy="true"
+          aria-live="polite"
+          className="mx-auto max-w-3xl px-5 py-24 text-center text-[15px] text-ink/70 md:px-8"
+        >
+          {t("data.loading", { ns: "common" })}
+        </div>
+      </main>
+    );
+  }
+
   if (!product || !copy) return <NotFoundPage />;
 
-  const related = products.filter((p) => p.id !== product.id).slice(0, 3);
+  const related = products
+    .filter((p) => p.id !== product.id && (p.hasPage ?? hasProductPage(p.id)))
+    .slice(0, 3);
   const detailRows = details(product);
-  const specs = product.specs.filter((spec) => {
-    const key = SPEC_TO_DETAIL[spec.label.trim().toLowerCase()];
-    return !key || !product[key];
-  });
+  const specs = product.specs.filter(
+    (spec) => !specCoveredByDetail(spec.label, product),
+  );
   const hasWholesale =
     product.moq != null ||
     product.wholesalePrice != null ||
@@ -436,17 +458,19 @@ export function ProductPage(): React.JSX.Element {
                   to={href(`/catalog/${item.id}`)}
                   className="group flex h-full gap-4 rounded-3xl border border-ink/10 bg-white p-4 transition hover:border-ink/40"
                 >
-                  <img
-                    src={item.image}
-                    srcSet={cldSrcSet(item.image, [200, 400])}
-                    sizes="96px"
-                    alt={item.alt}
-                    width={96}
-                    height={96}
-                    loading="lazy"
-                    decoding="async"
-                    className="size-24 shrink-0 rounded-2xl object-cover"
-                  />
+                  {item.image && (
+                    <img
+                      src={item.image}
+                      srcSet={cldSrcSet(item.image, [200, 400])}
+                      sizes="96px"
+                      alt={item.alt}
+                      width={96}
+                      height={96}
+                      loading="lazy"
+                      decoding="async"
+                      className="size-24 shrink-0 rounded-2xl object-cover"
+                    />
+                  )}
                   <div className="min-w-0">
                     <p className="font-bold">{item.name}</p>
                     <p className="mt-1 text-[13px] text-ink/70">{item.blurb}</p>
